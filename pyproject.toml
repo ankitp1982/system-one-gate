@@ -1,0 +1,10 @@
+[project]
+name = "system-one-gate"
+version = "0.1.0"
+description = "Calibration bench, System-1-to-System-2 escalation router, and rubric eval judge for Jev / Decision Models"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+gemini = ["google-genai>=3.2.0"]
+dev = ["pytest>=8.0.0"]
