@@ -2,6 +2,7 @@
 """Reproducible System-One calibration, escalation gate, and rubric judge benchmark."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -10,6 +11,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from system_one_gate.gate import EscalationPolicy  # noqa: E402
 from system_one_gate.judge import EvalSample, evaluate_rubric_batch  # noqa: E402
 from system_one_gate.providers import (  # noqa: E402
     DecisionProvider,
@@ -66,18 +68,36 @@ def record_live_traces() -> None:
 
 
 def main() -> int:
-    if "--record" in sys.argv:
+    parser = argparse.ArgumentParser(description="Run System-One gate calibration benchmark")
+    parser.add_argument("--record", action="store_true", help="Re-record live decision traces")
+    parser.add_argument("--block-threshold", type=float, default=0.25)
+    parser.add_argument("--allow-threshold", type=float, default=0.80)
+    args = parser.parse_args()
+
+    if args.record:
         record_live_traces()
 
+    policy = EscalationPolicy(
+        block_threshold=args.block_threshold,
+        allow_threshold=args.allow_threshold,
+    )
     provider = RecordedTraceProvider(TRACE_FILE)
-    summary = evaluate_rubric_batch(DATASET, QUESTION_ID, INSTRUCTIONS, provider)
+    summary = evaluate_rubric_batch(DATASET, QUESTION_ID, INSTRUCTIONS, provider, policy=policy)
     print(f"Samples:       {summary.total_samples}")
     print(f"Auto-decided:  {summary.auto_decided}")
-    print(f"Escalated:     {summary.flagged_for_human}")
+    print(f"Escalated:     {summary.flagged_for_human}/{summary.total_samples} ({summary.escalation_rate:.1%})")
+    if summary.auto_error_rate is None:
+        print("Auto errors:   unavailable (no automatic decisions)")
+    else:
+        print(f"Auto errors:   {summary.auto_errors}/{summary.auto_decided} ({summary.auto_error_rate:.1%})")
     print(f"Avg latency:   {summary.avg_latency_ms} ms")
-    print(f"Accuracy:      {summary.calibration.accuracy * 100:.1f}%")
-    print(f"Brier score:   {summary.calibration.brier_score:.4f}")
-    print(f"ECE:           {summary.calibration.ece:.4f}")
+    calibration = summary.calibration
+    if calibration is None:
+        print("Classifier:    unavailable (no returned probabilities)")
+    else:
+        print(f"Classifier:    {calibration.accuracy:.1%} accuracy at p >= 0.5 (n={calibration.sample_count})")
+        print(f"Brier score:   {calibration.brier_score:.4f}")
+        print(f"ECE:           {calibration.ece:.4f}")
     return 0
 
 

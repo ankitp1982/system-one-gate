@@ -21,7 +21,16 @@ class JudgeSummary:
     auto_decided: int
     flagged_for_human: int
     avg_latency_ms: float
-    calibration: CalibrationReport
+    calibration: CalibrationReport | None
+    auto_errors: int = 0
+
+    @property
+    def auto_error_rate(self) -> float | None:
+        return self.auto_errors / self.auto_decided if self.auto_decided else None
+
+    @property
+    def escalation_rate(self) -> float:
+        return self.flagged_for_human / self.total_samples
 
 
 def evaluate_rubric_batch(
@@ -39,20 +48,23 @@ def evaluate_rubric_batch(
     preds: list[tuple[float, bool]] = []
     latencies: list[float] = []
     flagged = 0
+    auto_errors = 0
 
     for s in samples:
         dec = route_decision(s.item_id, s.text, question_id, instructions, provider, pol)
         latencies.append(dec.latency_ms)
-        if dec.action == "escalate_system_two" or dec.p_yes is None:
+        if dec.action == "escalate_system_two":
             flagged += 1
-        p = dec.p_yes if dec.p_yes is not None else 0.5
-        preds.append((p, s.expected_pass))
+        elif (dec.action == "allow") != s.expected_pass:
+            auto_errors += 1
+        if dec.p_yes is not None:
+            preds.append((dec.p_yes, s.expected_pass))
 
-    cal = compute_calibration_report(preds)
     return JudgeSummary(
         total_samples=len(samples),
         auto_decided=len(samples) - flagged,
         flagged_for_human=flagged,
         avg_latency_ms=round(sum(latencies) / len(latencies), 2),
-        calibration=cal,
+        calibration=compute_calibration_report(preds) if preds else None,
+        auto_errors=auto_errors,
     )
